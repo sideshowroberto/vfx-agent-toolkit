@@ -3,7 +3,9 @@ import os
 import socket
 import threading
 import json
+import re
 import sys
+import time
 import traceback
 
 # Import Nuke modules when running inside Nuke
@@ -111,6 +113,93 @@ MAIN_THREAD_TIMEOUTS = {
     "solveCameraTrack": 1800,
 }
 
+# One request is one JSON object. Anything longer than a single TCP read
+# arrives in pieces, so bytes are collected until the object is complete.
+# A half-sent request gets REQUEST_IDLE_TIMEOUT seconds to continue before the
+# client is told it was incomplete; a request may not grow past MAX_REQUEST_BYTES.
+REQUEST_IDLE_TIMEOUT = 10
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
+_STRUCTURAL = re.compile(rb'[{}"\\]')
+
+
+class _RequestReader(object):
+    """Cuts a byte stream into complete top-level JSON objects.
+
+    It only tracks braces and strings (escapes included) to find where an
+    object ends; json.loads then decides whether the object is valid. The scan
+    position is kept between reads, so a large request is scanned once.
+    """
+
+    def __init__(self):
+        self.buf = bytearray()
+        self._reset()
+
+    def _reset(self):
+        self.started = False
+        self.pos = 0
+        self.depth = 0
+        self.in_string = False
+
+    def feed(self, data):
+        self.buf += data
+
+    def pending(self):
+        """Bytes held that are not yet a complete request."""
+        return len(self.buf)
+
+    def discard(self):
+        dropped = len(self.buf)
+        del self.buf[:]
+        self._reset()
+        return dropped
+
+    def next_request(self):
+        """The next complete request as bytes, or None when more data is needed.
+
+        Data that does not start with '{' cannot become a request; it is handed
+        over whole so the caller can answer with the parse error.
+        """
+        buf = self.buf
+        if not self.started:
+            skip = 0
+            while skip < len(buf) and buf[skip] in b" \t\r\n":
+                skip += 1
+            if skip:
+                del buf[:skip]
+            if not buf:
+                return None
+            if buf[0] != 0x7B:                  # not '{'
+                payload = bytes(buf)
+                self.discard()
+                return payload
+            self.started = True
+        pos = self.pos
+        while True:
+            match = _STRUCTURAL.search(buf, pos)
+            if match is None:
+                # a pending escape may point one byte past what has arrived
+                self.pos = max(pos, len(buf))
+                return None
+            char = buf[match.start()]
+            pos = match.end()
+            if self.in_string:
+                if char == 0x5C:                # backslash: skip the escaped byte
+                    pos += 1
+                elif char == 0x22:              # closing quote
+                    self.in_string = False
+            elif char == 0x22:
+                self.in_string = True
+            elif char == 0x7B:
+                self.depth += 1
+            elif char == 0x7D:
+                self.depth -= 1
+                if self.depth <= 0:
+                    payload = bytes(buf[:pos])
+                    del buf[:pos]
+                    self._reset()
+                    return payload
+
+
 class NukeBridgeServer(threading.Thread):
     def __init__(self, host='127.0.0.1', port=8765):
         threading.Thread.__init__(self)
@@ -141,37 +230,87 @@ class NukeBridgeServer(threading.Thread):
                     print(f"[NukeBridgeServer] Error accepting connection: {e}")
     
     def handle_client(self, client):
+        reader = _RequestReader()
         try:
             while self.running:
-                data = client.recv(8192)
-                if not data:
-                    break
-                
+                # An idle connection may wait for ever; a half-sent request may not.
+                client.settimeout(REQUEST_IDLE_TIMEOUT if reader.pending() else None)
                 try:
-                    # Parse the command
-                    print(f"[NukeBridgeServer] Received data: {data.decode('utf-8')}")
-                    command = json.loads(data.decode('utf-8'))
-                    result = self.process_command(command)
-                    print(f"[NukeBridgeServer] Sending response: {json.dumps(result)}")
-                    
-                    # Send the result back
-                    response = json.dumps(result).encode('utf-8')
-                    client.sendall(response)
-                    
-                except json.JSONDecodeError as e:
-                    error_response = json.dumps({"error": f"Invalid JSON: {str(e)}"}).encode('utf-8')
-                    client.sendall(error_response)
-                except Exception as e:
-                    traceback.print_exc()
-                    error_response = json.dumps({"error": str(e)}).encode('utf-8')
-                    client.sendall(error_response)
-        
+                    data = client.recv(65536)
+                except socket.timeout:
+                    dropped = reader.discard()
+                    self._send(client, {"error": "Incomplete request: %d bytes arrived and no more "
+                                                 "followed within %s s, so the JSON never completed. "
+                                                 "Nothing was run." % (dropped, REQUEST_IDLE_TIMEOUT)})
+                    continue
+                if not data:
+                    if reader.pending():
+                        self._send(client, {"error": "Incomplete request: the connection closed after "
+                                                     "%d bytes, before the JSON was complete. "
+                                                     "Nothing was run." % reader.discard()})
+                    break
+                reader.feed(data)
+
+                while True:
+                    payload = reader.next_request()
+                    if payload is None:
+                        break
+                    self._send(client, self._answer(payload))
+
+                if reader.pending() > MAX_REQUEST_BYTES:
+                    reader.discard()
+                    self._send(client, {"error": "Request too large: over %d bytes without a complete "
+                                                 "JSON object. Nothing was run." % MAX_REQUEST_BYTES})
+                    self._drain(client)
+                    break
+
         except Exception as e:
             print(f"[NukeBridgeServer] Client handling error: {e}")
         finally:
             print("[NukeBridgeServer] Client disconnected")
             client.close()
-    
+
+    def _answer(self, payload):
+        """Run one complete request and return the reply as bytes."""
+        try:
+            # Parse the command
+            text = payload.decode('utf-8')
+            shown = text if len(text) <= 2000 else text[:2000] + "... (%d characters)" % len(text)
+            print(f"[NukeBridgeServer] Received data: {shown}")
+            command = json.loads(text)
+            result = self.process_command(command)
+            print(f"[NukeBridgeServer] Sending response: {json.dumps(result)}")
+            return json.dumps(result).encode('utf-8')
+        except json.JSONDecodeError as e:
+            return json.dumps({"error": f"Invalid JSON: {str(e)}"}).encode('utf-8')
+        except Exception as e:
+            traceback.print_exc()
+            return json.dumps({"error": str(e)}).encode('utf-8')
+
+    def _send(self, client, reply):
+        """Send a reply (bytes, or a dict to encode). A client that has gone is not an error."""
+        if not isinstance(reply, bytes):
+            reply = json.dumps(reply).encode('utf-8')
+        try:
+            client.settimeout(None)
+            client.sendall(reply)
+        except OSError as e:
+            print(f"[NukeBridgeServer] Could not send reply: {e}")
+
+    def _drain(self, client, seconds=5):
+        """Before closing on a client that is still sending: finish our side, then read and
+        drop what it sends for a few seconds. Closing with unread data resets the
+        connection, and the client would lose the error it was just sent."""
+        try:
+            client.shutdown(socket.SHUT_WR)
+            end = time.time() + seconds
+            while time.time() < end:
+                client.settimeout(max(0.1, end - time.time()))
+                if not client.recv(65536):
+                    break
+        except OSError:
+            pass
+
     def process_command(self, command):
         print(f"[NukeBridgeServer] Processing command: {command}")
         cmd_type = command.get('type')
