@@ -12,6 +12,7 @@ allowed-tools: Read,Write,Bash
 - `nuke.createNode(cls)` wires input 0 to the SELECTED node and selects the new node, so consecutive createNode calls chain. `inpanel=False` does not stop it.
 - `nuke.nodes.X()` never connects: with a node selected, a new Transform had input 0 empty (measured). The 1.0.0 claim that it "may still auto-connect" was WRONG. Deselecting is harmless but not needed.
 - Position with `setXYpos()` relative to the input (`xpos()+200`, `ypos()+100`), then `setInput()` explicitly.
+- **A graph another artist will open follows the `node-graph-style` skill** - load it before building: node names stay default (the label says what a node is for), one vertical spine with side branches through corner Dots, labelled branch Dots, palette backdrops, your own nodes found by hidden id. Its helper (`gs.place`, `gs.below`, `gs.join`, `gs.lint`) replaces hand offsets.
 
 ## Crop a frame without scaling
 `Reformat`: `type = 'to box'`, `box_width`, `box_height`, `box_fixed = True`, `resize = 'none'`, `center = True` (default). Measured: a 1920x1080 white ramp (0 at x=0, 1 at x=1920) through a 1024x1024 box read 0.28542 at output pixel (100,500), i.e. input pixel (548,528) = the middle crop; `resize = 'width'` scaled it (0.0979) and `center = False` read 0.0521 (bottom-left crop).
@@ -23,3 +24,4 @@ allowed-tools: Read,Write,Bash
 
 ## Checklist
 - Read back `node.input(0).name()` for every node you wired; sample three known pixels of the final node.
+- Handing the graph to an artist: run the `node-graph-style` checklist (lint empty, picture of the graph read).

@@ -1,6 +1,6 @@
 # Capabilities index (public toolkit)
 
-GENERATED 2026-11-09 by `ClaudeCode/scripts/gen_capabilities.py` from plugins/registry.json, the skill and agent files, .mcp.json and the script folders. Do not edit; it is rewritten on every /sync-plugins. Registry 2.0.4, updated 2026-11-08.
+GENERATED 2026-12-30 by `ClaudeCode/scripts/gen_capabilities.py` from plugins/registry.json, the skill and agent files, .mcp.json and the script folders. Do not edit; it is rewritten on every /sync-plugins. Registry 2.0.4, updated 2026-11-08.
 
 **How to use it:** ask your agent "what can we do for <task>?" - it should read this file and name the skill, agent, tool or script to reach for. Each line is: name, then what it does and the phrases that trigger it.
 
@@ -31,9 +31,9 @@ MCP servers: `brave-search`, `context7`, `desktop-commander`
 - **agent: testing-specialist** - Testing and validating Python scripts, skill scripts, and agent outputs. Use when requests include "test", "validate", "verify", "check", or "pytest". Validates JSON outputs, error handling, script independence, and generates test reports. Proactively invoked after refactoring to ensure functionality.
 - **agent: python-specialist** - Python specialist for systematic multi-file work. Use when applying agent-skill templates ({{PLACEHOLDER}} substitution), batch search/replace or migrating code patterns across files, parameterizing per-asset scripts into one generic script, adding type hints (mypy strict, Protocols, TypedDict), converting I/O-bound code to async, vectorizing pandas/numpy, or building pytest suites (fixtures, parametrize, mocks).
 
-### nuke-vfx (v1.2.0, public)
+### nuke-vfx (v1.3.0, public)
 
-Nuke compositing pipeline: node graphs, BlinkScript, Cattery AI inference, Python scripting, and tiling tool.
+Nuke compositing pipeline: node graphs, a readable graph style (default names, labels, layout, hidden agent notes), BlinkScript, Cattery AI inference, Python scripting, and tiling tool.
 
 MCP servers: `nuke`
 Requires: vfx-core
@@ -42,7 +42,8 @@ Requires: vfx-core
 - **nuke-particle-blinkscript** - Verified ParticleBlinkScript and procedural-particle traps in Nuke - loads kernels via kernelFile + loadKernelFile and makes no param knobs headless, bundled Particle* gizmo params have no kernel prefix (paDirection), ParticleEmitter takes emit geo on input 1, image y points up. Use for custom Nuke particles, Particle* gizmos, or BlinkScript snow, embers, dust or sparks overlays.
 - **nuke-cattery-inference** - Verified Cattery traps in Nuke 17 - CatFileCreator knob is torchScriptFile (capital S), Inference tileSize only takes None/1024/2048/4096 (512 errors), torch is not importable from Nuke Python, cat.json minimum_nuke_version_required gates discovery, setting modelFile blocks the bridge. Use when tracing a PyTorch model for Nuke, building a .cat, installing a Cattery package or setting up an Inference node.
 - **nuke-node-tree-patterns** - Verified patterns for building Nuke node trees from Python - what auto-connects, cropping with Reformat 'to box', blending overlapping pre-masked tiles with an Expression mask, Premult and a plus Merge. Use when a script must wire, position or blend generated nodes, or for tile-and-blend tools.
-- **nuke-python-scripting** [scripts] - Traps for scripting Nuke through the MCP bridge - Roto shapes via nuke.rotopaint (animated points, subtract shapes), Merge2 on alpha-only channels, sampling per frame, tuple kwargs corrupting nuke.views(), headless -t, version-up. Use before writing nuke Python, scripted Roto, or a bridge read-back.
+- **nuke-python-scripting** [scripts] - Traps for scripting Nuke through the MCP bridge - requests cut at 8 KB on older bridges, the 30 s limit, long calls that freeze the session, Roto shapes via nuke.rotopaint, Merge2 on alpha-only channels, sampling per frame, tuple kwargs corrupting nuke.views(), headless -t, version-up. Use before writing nuke Python, scripted Roto, or a bridge read-back.
+- **node-graph-style** [scripts] - House style for node graphs an agent builds in Nuke, so another compositor can read the script - default node names, labels, a vertical B spine, left-to-right CG pass breakouts, labelled branch Dots, palette backdrops, and agent detail kept in hidden knobs. Use when building, extending or tidying a Nuke graph by script, before handing a .nk to an artist.
 
 ### houdini-vfx (v1.3.0, public)
 

@@ -12,7 +12,7 @@ Calls that "succeed" and mean something else. Measured on Nuke 17.0v2. The check
 ## Sampling
 
 - `nuke.frame(f)` then `node.sample(...)` can return the same frame's values for every f (a check printed identical numbers for three frames). `node.sample(chan, x, y, 1, 1, f)` with an explicit frame is frame-aware. Any read-back that prints the same value for different frames is the instrument, not the data.
-- Through the MCP bridge keep read-backs to a handful of samples (about 10), upstream of heavy nodes where possible (bbox, knob values, a few pixels). 240 samples through a full-resolution blur held the GUI main thread for over 5 minutes and every later call timed out, including `nuke.root().name()`. Do exhaustive checks in a headless `-t --safe` run of an exported node snippet (`nuke.nodeCopy`). Never run a long evaluation in a GUI whose script is unsaved.
+- Through the MCP bridge keep read-backs to a handful of samples (about 10), upstream of heavy nodes where possible (bbox, knob values, a few pixels). 240 samples through a full-resolution blur held the GUI main thread for over 5 minutes and every later call timed out, including `nuke.root().name()`. Do exhaustive checks in a headless `-t --safe` run of an exported node snippet (`nuke.nodeCopy`). Never run a long evaluation in a GUI whose script is unsaved. The budget, and how to compare two states by pixels, are in [bridge_calls.md](bridge_calls.md).
 
 ## Node kwargs
 
